@@ -28,9 +28,12 @@ jobs:
           mkdir www
           cp index.html manifest.json sw.js icon-*.png apple-touch-icon.png www/
           npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 lucide@0.469.0 @supabase/supabase-js@2.45.4
+          cp node_modules/lucide/dist/umd/lucide.min.js www/lucide.min.js
+          cp node_modules/@supabase/supabase-js/dist/umd/supabase.js www/supabase.js
+          sed -i 's#https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js#lucide.min.js#; s#https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js#supabase.js#; s#Oro Admin#Vape Store Admin#; s#<meta name="viewport" content="width=device-width, initial-scale=1"/>#<meta name="viewport" content="width=980, user-scalable=yes, minimum-scale=0.2, maximum-scale=5"/>#' www/index.html
           npx cap init "Vape Admin" com.vapestore.admin --web-dir www
-          node -e "const f='capacitor.config.json',c=require('./'+f);c.backgroundColor='#1C1C1C';require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+          node -e "const f='capacitor.config.json',c=require('./'+f);c.backgroundColor='#1C1C1C';c.android={overrideUserAgent:'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'};require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
           npx cap add android
           npx cap sync android
 
@@ -45,13 +48,26 @@ jobs:
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity {
-            @Override
-            public void onCreate(Bundle savedInstanceState) {
-              super.onCreate(savedInstanceState);
+            private void desktopMode() {
               WebSettings s = getBridge().getWebView().getSettings();
               s.setSupportZoom(true);
               s.setBuiltInZoomControls(true);
               s.setDisplayZoomControls(false);
+              s.setUseWideViewPort(true);
+              s.setLoadWithOverviewMode(true);
+              s.setUserAgentString("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
+            }
+
+            @Override
+            public void onCreate(Bundle savedInstanceState) {
+              super.onCreate(savedInstanceState);
+              desktopMode();
+            }
+
+            @Override
+            public void onResume() {
+              super.onResume();
+              desktopMode();
             }
           }
           JAVA
