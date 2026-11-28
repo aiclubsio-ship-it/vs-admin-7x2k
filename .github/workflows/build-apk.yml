@@ -1,0 +1,107 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Create the Android project
+        run: |
+          mkdir www
+          cp index.html manifest.json sw.js icon-*.png apple-touch-icon.png www/
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap init "Vape Admin" com.vapestore.admin --web-dir www
+          node -e "const f='capacitor.config.json',c=require('./'+f);c.backgroundColor='#1C1C1C';require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+          npx cap add android
+          npx cap sync android
+
+      - name: Enable pinch zoom
+        run: |
+          mkdir -p android/app/src/main/java/com/vapestore/admin
+          cat > android/app/src/main/java/com/vapestore/admin/MainActivity.java <<'JAVA'
+          package com.vapestore.admin;
+
+          import android.os.Bundle;
+          import android.webkit.WebSettings;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+            @Override
+            public void onCreate(Bundle savedInstanceState) {
+              super.onCreate(savedInstanceState);
+              WebSettings s = getBridge().getWebView().getSettings();
+              s.setSupportZoom(true);
+              s.setBuiltInZoomControls(true);
+              s.setDisplayZoomControls(false);
+            }
+          }
+          JAVA
+
+      - name: Add the Vape Admin logo as the app icon
+        run: |
+          pip install pillow
+          python3 - <<'PY'
+          from PIL import Image, ImageDraw
+          import os
+          legacy = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
+          adapt = {'mdpi': 108, 'hdpi': 162, 'xhdpi': 216, 'xxhdpi': 324, 'xxxhdpi': 432}
+          sq = Image.open('icon-512.png').convert('RGBA')
+          full = Image.open('icon-maskable-512.png').convert('RGBA')
+          fg = Image.open('icon-foreground.png').convert('RGBA')
+          res = 'android/app/src/main/res'
+          for d, n in legacy.items():
+              p = f'{res}/mipmap-{d}'
+              if not os.path.isdir(p):
+                  continue
+              sq.resize((n, n), Image.LANCZOS).save(f'{p}/ic_launcher.png')
+              big = full.resize((n * 4, n * 4), Image.LANCZOS)
+              m = Image.new('L', big.size, 0)
+              ImageDraw.Draw(m).ellipse((0, 0, big.size[0] - 1, big.size[1] - 1), fill=255)
+              rnd = Image.new('RGBA', big.size, (0, 0, 0, 0))
+              rnd.paste(big, (0, 0), m)
+              rnd.resize((n, n), Image.LANCZOS).save(f'{p}/ic_launcher_round.png')
+              fg.resize((adapt[d], adapt[d]), Image.LANCZOS).save(f'{p}/ic_launcher_foreground.png')
+          PY
+          sed -i 's/#FFFFFF/#3A3B40/I' android/app/src/main/res/values/ic_launcher_background.xml
+
+      - name: Build the APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk VapeAdmin.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VapeAdmin-apk
+          path: VapeAdmin.apk
+
+      - name: Publish APK as a download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: Vape Admin APK ${{ github.run_number }}
+          files: VapeAdmin.apk
